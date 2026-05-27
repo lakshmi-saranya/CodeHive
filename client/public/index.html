@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>CodeHive</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+  <link rel="stylesheet" href="styles.css"/>
+</head>
+<body>
+
+<!-- ═══════════════ AUTH ═══════════════ -->
+<div id="auth-screen" class="screen">
+  <div class="auth-glow"></div>
+  <div class="auth-card">
+    <div class="brand"><span class="brand-icon">◈</span><span class="brand-name">CodeHive</span></div>
+    <p class="brand-sub">Code together, ship faster.</p>
+    <div class="tabs">
+      <button class="tab active" id="tab-login" onclick="showTab('login')">Sign in</button>
+      <button class="tab" id="tab-reg" onclick="showTab('reg')">Register</button>
+    </div>
+    <form id="form-login" onsubmit="doLogin(event)">
+      <div class="field"><label>Email</label><input type="email" id="l-email" placeholder="you@example.com" required/></div>
+      <div class="field"><label>Password</label><input type="password" id="l-pass" placeholder="••••••••" required/></div>
+      <p class="err" id="l-err"></p>
+      <button class="btn-primary" type="submit">Sign in</button>
+    </form>
+    <form id="form-reg" class="hidden" onsubmit="doRegister(event)">
+      <div class="field"><label>Username</label><input type="text" id="r-user" placeholder="cooldev" required/></div>
+      <div class="field"><label>Email</label><input type="email" id="r-email" placeholder="you@example.com" required/></div>
+      <div class="field"><label>Password</label><input type="password" id="r-pass" placeholder="Min 6 chars" required/></div>
+      <p class="err" id="r-err"></p>
+      <button class="btn-primary" type="submit">Create account</button>
+    </form>
+  </div>
+</div>
+
+<!-- ═══════════════ DASHBOARD ═══════════════ -->
+<div id="dash-screen" class="screen hidden">
+  <header class="dash-header">
+    <div class="brand"><span class="brand-icon">◈</span><span class="brand-name">CodeHive</span></div>
+    <div class="dash-header-right">
+      <span id="dash-user" class="dash-username"></span>
+      <button class="btn-ghost" onclick="logout()">Sign out</button>
+    </div>
+  </header>
+  <div class="dash-body">
+    <div class="dash-actions">
+      <div class="action-tile" onclick="openModal('modal-create')">
+        <div class="action-tile-icon">＋</div>
+        <div><strong>New room</strong><p>Start a fresh workspace</p></div>
+      </div>
+      <div class="action-tile" onclick="openModal('modal-join')">
+        <div class="action-tile-icon">→</div>
+        <div><strong>Join room</strong><p>Enter a room ID to collaborate</p></div>
+      </div>
+    </div>
+    <div class="rooms-wrap">
+      <h2 class="section-label">Your rooms</h2>
+      <div id="rooms-list"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════ EDITOR ═══════════════ -->
+<div id="editor-screen" class="screen hidden">
+  <div class="editor-layout">
+
+    <!-- Top bar -->
+    <div class="editor-topbar">
+      <div class="editor-topbar-left">
+        <button class="back-btn" onclick="goToDash()">← Rooms</button>
+        <span id="tb-room-name" class="topbar-room-name"></span>
+        <span id="tb-roomid" class="topbar-roomid" onclick="copyId()" title="Click to copy"></span>
+      </div>
+      <div class="editor-topbar-right">
+        <span id="sync-status" class="sync-indicator connecting">● Connecting</span>
+        <button class="git-btn" onclick="openGitModal()">⎇ Git</button>
+        <button class="btn-ghost" style="font-size:11px;padding:3px 10px" onclick="logout()">Sign out</button>
+      </div>
+    </div>
+
+    <!-- Middle row: file tree + editor + right panel -->
+    <div class="editor-middle">
+
+      <!-- File tree -->
+      <aside class="filetree">
+        <div class="ft-toolbar">
+          <button class="ft-icon-btn" onclick="openModal('modal-file')">＋ File</button>
+          <button class="ft-icon-btn" onclick="openModal('modal-folder')">＋ Folder</button>
+        </div>
+        <div class="ft-explorer-label">Explorer</div>
+        <div id="file-tree" class="ft-tree"></div>
+      </aside>
+
+      <!-- Editor center: tabs + monaco + terminal -->
+      <div class="editor-center">
+        <div class="tabs-bar">
+          <div id="open-tabs" class="open-tabs"></div>
+          <div class="tabs-bar-right">
+            <select id="lang-select" class="lang-select" onchange="changeLanguage(this.value)">
+              <option value="javascript">JavaScript</option>
+              <option value="typescript">TypeScript</option>
+              <option value="python">Python</option>
+              <option value="java">Java</option>
+              <option value="cpp">C++</option>
+              <option value="go">Go</option>
+              <option value="rust">Rust</option>
+              <option value="html">HTML</option>
+              <option value="css">CSS</option>
+              <option value="json">JSON</option>
+              <option value="markdown">Markdown</option>
+            </select>
+            <button class="snap-btn" onclick="openModal('modal-snap')">⊙ Snapshot</button>
+          </div>
+        </div>
+
+        <div id="editor-empty" class="editor-empty">
+          <div class="editor-empty-icon">◈</div>
+          <p>Open or create a file to start coding.<br/>Share the Room ID to collaborate.</p>
+        </div>
+        <div id="monaco-root" style="flex:1;display:none;min-height:0;"></div>
+
+        <!-- Terminal panel -->
+        <div id="terminal-panel" class="terminal-panel" style="display:none;">
+          <div class="terminal-header">
+            <span class="terminal-title">Terminal</span>
+            <button class="terminal-run-btn" onclick="runCode()">▶ Run</button>
+            <button class="terminal-clear-btn" onclick="clearTerminal()">Clear</button>
+          </div>
+          <div id="terminal-body" class="terminal-body">$ </div>
+        </div>
+
+        <!-- Status bar -->
+        <div class="statusbar">
+          <div class="statusbar-left">
+            <span id="sb-lang">—</span>
+            <span id="sb-pos">Ln 1, Col 1</span>
+            <span id="sb-file" style="color:rgba(255,255,255,.6)"></span>
+          </div>
+          <div class="statusbar-right">
+            <span id="sb-online">0 online</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right panel: presence + chat + snapshots -->
+      <aside class="right-panel">
+        <div class="rp-section">
+          <div class="rp-label">Online</div>
+          <div id="presence-list" class="presence-list"></div>
+        </div>
+        <div class="rp-section rp-chat">
+          <div class="rp-label">Chat</div>
+          <div id="chat-messages" class="chat-msgs"></div>
+          <div class="chat-input-row">
+            <input id="chat-in" placeholder="Message..." onkeydown="chatKey(event)"/>
+            <button class="send-btn" onclick="sendChat()">↑</button>
+          </div>
+        </div>
+        <div class="rp-section rp-snaps">
+          <div class="rp-label">Snapshots <span id="snap-file-name"></span></div>
+          <div id="snap-list" class="snap-list"></div>
+        </div>
+      </aside>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════ MODALS ═══════════════ -->
+<div id="modal-create" class="modal hidden">
+  <div class="modal-box">
+    <h3>Create a room</h3>
+    <div class="field"><label>Room name</label><input type="text" id="c-room-name" placeholder="my-project"/></div>
+    <div class="modal-btns">
+      <button class="btn-ghost" onclick="closeModal('modal-create')">Cancel</button>
+      <button class="btn-primary" style="width:auto;padding:8px 20px" onclick="createRoom()">Create</button>
+    </div>
+  </div>
+</div>
+
+<div id="modal-join" class="modal hidden">
+  <div class="modal-box">
+    <h3>Join a room</h3>
+    <div class="field"><label>Room ID</label><input type="text" id="j-room-id" placeholder="Paste room ID..."/></div>
+    <p class="err" id="j-err"></p>
+    <div class="modal-btns">
+      <button class="btn-ghost" onclick="closeModal('modal-join')">Cancel</button>
+      <button class="btn-primary" style="width:auto;padding:8px 20px" onclick="joinRoom()">Join</button>
+    </div>
+  </div>
+</div>
+
+<div id="modal-file" class="modal hidden">
+  <div class="modal-box">
+    <h3>New file</h3>
+    <div class="field"><label>File name</label><input type="text" id="nf-name" placeholder="e.g. App.jsx or index.py"/></div>
+    <div class="field"><label>In folder <span style="font-weight:400;color:var(--muted)">(leave empty for root)</span></label><input type="text" id="nf-folder" placeholder="src or src/components"/></div>
+    <p class="err" id="nf-err"></p>
+    <div class="modal-btns">
+      <button class="btn-ghost" onclick="closeModal('modal-file')">Cancel</button>
+      <button class="btn-primary" style="width:auto;padding:8px 20px" onclick="createFile()">Create</button>
+    </div>
+  </div>
+</div>
+
+<div id="modal-folder" class="modal hidden">
+  <div class="modal-box">
+    <h3>New folder</h3>
+    <div class="field"><label>Folder name</label><input type="text" id="nfold-name" placeholder="e.g. components"/></div>
+    <div class="field"><label>Parent <span style="font-weight:400;color:var(--muted)">(leave empty for root)</span></label><input type="text" id="nfold-parent" placeholder="src"/></div>
+    <p class="err" id="nfold-err"></p>
+    <div class="modal-btns">
+      <button class="btn-ghost" onclick="closeModal('modal-folder')">Cancel</button>
+      <button class="btn-primary" style="width:auto;padding:8px 20px" onclick="createFolder()">Create</button>
+    </div>
+  </div>
+</div>
+
+<div id="modal-snap" class="modal hidden">
+  <div class="modal-box">
+    <h3>Save snapshot</h3>
+    <div class="field"><label>Message <span style="font-weight:400;color:var(--muted)">(optional)</span></label><input type="text" id="snap-msg" placeholder="Fixed the auth bug"/></div>
+    <div class="modal-btns">
+      <button class="btn-ghost" onclick="closeModal('modal-snap')">Cancel</button>
+      <button class="btn-primary" style="width:auto;padding:8px 20px" onclick="doSnapshot()">Save</button>
+    </div>
+  </div>
+</div>
+
+<div id="modal-git" class="modal hidden">
+  <div class="modal-box" style="width:500px;max-width:95vw;">
+    <h3>⎇ Git Integration</h3>
+    <div class="field">
+      <label>Clone a repository</label>
+      <div style="display:flex;gap:8px;">
+        <input type="text" id="git-clone-url" placeholder="https://github.com/user/repo.git" style="flex:1;background:var(--bg2);border:1px solid var(--border2);color:var(--text);font-family:var(--font);font-size:13px;padding:9px 12px;border-radius:7px;outline:none;"/>
+        <button class="btn-primary" style="width:auto;padding:8px 16px;white-space:nowrap" onclick="gitClone()">Clone</button>
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;margin-bottom:16px;">
+      <button class="btn-ghost" style="flex:1" onclick="gitPull()">⬇ Pull latest</button>
+    </div>
+    <div class="field"><label>Commit message</label><input type="text" id="git-commit-msg" placeholder="Update from CodeHive"/></div>
+    <div class="field"><label>GitHub token <span style="font-weight:400;color:var(--muted)">(needed to push)</span></label><input type="password" id="git-token" placeholder="ghp_xxxxx"/></div>
+    <div style="display:flex;gap:8px;margin-bottom:16px;">
+      <button class="btn-primary" style="width:auto;padding:8px 20px" onclick="gitPush()">⬆ Commit & Push</button>
+    </div>
+    <div class="rp-label" style="margin-bottom:8px;">Recent commits</div>
+    <div id="git-log-list" class="git-log"></div>
+    <div class="modal-btns" style="margin-top:8px;">
+      <button class="btn-ghost" onclick="closeModal('modal-git')">Close</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.44.0/min/vs/loader.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
