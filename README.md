@@ -30,23 +30,18 @@ A real-time collaborative code editor — like VSCode Live Share but in the brow
 - Python 3 (optional, for running Python files in terminal)
 - Git (optional, for git integration features)
 
-## Setup
+## Run locally
+
+Requirements: Node.js v22+
 
 ```bash
-# 1. Install dependencies
 npm install
-
-# 2. Copy env file (optional for local dev)
-cp .env.example .env
-
-# 3. Start
-npm start
-
-# Dev mode (auto-restart on changes)
-npm run dev
+node --experimental-sqlite server/index.js
 ```
+Open http://localhost:5000
 
-Open **http://localhost:5000**
+## Deployed on Railway
+Live at: https://your-railway-url.app
 
 ## How to use
 
@@ -57,6 +52,5 @@ Open **http://localhost:5000**
 5. Use **▶ Run** in the terminal to execute your code
 6. Use **⎇ Git** to clone a repo or push your work to GitHub
 
-## Deploy
-
-Works on Railway, Render, or Fly.io. Set `NODE_ENV=production` and `JWT_SECRET` env vars.
+## Live Demo
+🔗 https://codehive-production.up.railway.app
