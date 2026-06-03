@@ -1,51 +1,36 @@
-/* ═══════════════════════════════════════════
-   CodeHive — app.js
-   Auth → Dashboard → Editor (file tree, tabs,
-   Monaco, terminal, real-time WS, git)
-═══════════════════════════════════════════ */
+const IS_LOCAL = location.hostname === "localhost" || location.hostname === "127.0.0.1";
+const API = IS_LOCAL ? "http://localhost:5000/api" : "/api";
+const WS_PROTOCOL = location.protocol === "https:" ? "wss:" : "ws:";
+const WS_BASE = IS_LOCAL ? "ws://localhost:5000" : `${WS_PROTOCOL}//${location.host}`;
 
-const API = (location.hostname === "localhost")
-  ? "http://localhost:5000/api"
-  : "/api";
-
-const WS_BASE = (location.hostname === "localhost")
-  ? "ws://localhost:5000"
-  : `wss://${location.host}`;
-
-/* ── State ── */
 let S = {
-  token: localStorage.getItem("ch_token"),
-  user:  JSON.parse(localStorage.getItem("ch_user") || "null"),
-  room:  null,
-  files: [],       // { id, name, path, language }
-  folders: [],     // { id, name, path }
-  openTabs: [],    // file ids
-  activeTab: null, // file id
-  editors: {},     // fileId -> monaco model
-  activeEditor: null,
-  ws: null,
-  termWs: null,
-  remoteCursors: {},
-  decorations: {},
+  token: localStorage.getItem("ch_token"),   // saved login token
+  user:  JSON.parse(localStorage.getItem("ch_user") || "null"), // saved user info
+  room:  null,       
+  files: [],          
+  folders: [],       
+  openTabs: [],       
+  activeTab: null,    
+  editors: {},        
+  activeEditor: null, 
+  ws: null,           
+  termWs: null,       
+  remoteCursors: {},  
+  decorations: {},    
+  _remote: false,     
 };
 
-/* ══════════════════════════════════════════
-   BOOT
-══════════════════════════════════════════ */
 document.addEventListener("DOMContentLoaded", () => {
+  // If we have a saved token, skip login and go straight to dashboard
   if (S.token && S.user) showDash();
   else show("auth-screen");
 });
 
-/* ── Screens ── */
+/* ── show() switches which screen is visible ── */
 function show(id) {
   document.querySelectorAll(".screen").forEach(s => s.classList.add("hidden"));
   document.getElementById(id).classList.remove("hidden");
 }
-
-/* ══════════════════════════════════════════
-   AUTH
-══════════════════════════════════════════ */
 function showTab(t) {
   document.getElementById("form-login").classList.toggle("hidden", t !== "login");
   document.getElementById("form-reg").classList.toggle("hidden", t !== "reg");
@@ -54,7 +39,7 @@ function showTab(t) {
 }
 
 async function doLogin(e) {
-  e.preventDefault();
+  e.preventDefault(); // stop the form from reloading the page
   const errEl = document.getElementById("l-err");
   errEl.textContent = "";
   try {
@@ -86,16 +71,13 @@ function saveSession(token, user) {
 }
 
 function logout() {
-  localStorage.clear();
+  localStorage.clear(); // wipe saved login
   S.token = null; S.user = null;
   if (S.ws) S.ws.close();
   if (S.termWs) S.termWs.close();
   show("auth-screen");
 }
 
-/* ══════════════════════════════════════════
-   DASHBOARD
-══════════════════════════════════════════ */
 async function showDash() {
   show("dash-screen");
   document.getElementById("dash-user").textContent = S.user.username;
@@ -146,9 +128,6 @@ async function joinRoom() {
   } catch(e){ errEl.textContent = e.message; }
 }
 
-/* ══════════════════════════════════════════
-   OPEN ROOM / EDITOR
-══════════════════════════════════════════ */
 async function openRoom(roomId) {
   const r = await apiFetch(`/rooms/${roomId}`);
   if (!r.ok) return alert("Could not open room.");
@@ -160,7 +139,6 @@ async function openRoom(roomId) {
   S.editors = {};
   S.remoteCursors = {};
 
-  // Topbar
   document.getElementById("tb-room-name").textContent = S.room.name;
   document.getElementById("tb-roomid").textContent = roomId.slice(0,8) + "...";
 
@@ -191,53 +169,42 @@ function copyId() {
   setTimeout(() => el.textContent = orig, 1500);
 }
 
-/* ══════════════════════════════════════════
-   FILE TREE
-══════════════════════════════════════════ */
 function renderFileTree() {
   const el = document.getElementById("file-tree");
   if (!S.files.length && !S.folders.length) {
     el.innerHTML = '<div class="ft-empty">No files yet.<br/>Use + file to create one.</div>';
     return;
   }
-
-  // Build tree structure
   const tree = buildTree(S.folders, S.files);
   el.innerHTML = renderNode(tree, 0);
 }
 
 function buildTree(folders, files) {
   const root = { folders: [], files: [] };
-
-  // Sort folders and files by path depth then name
   const sortedFolders = [...folders].sort((a,b) => a.path.localeCompare(b.path));
   const sortedFiles = [...files].sort((a,b) => a.path.localeCompare(b.path));
 
-  // Put root-level items
   sortedFolders.forEach(f => {
     if (!f.path.includes("/")) root.folders.push({ ...f, children: { folders:[], files:[] } });
   });
   sortedFiles.forEach(f => {
     if (!f.path.includes("/")) root.files.push(f);
   });
-
-  // Nest deeper items
   sortedFolders.forEach(f => {
     if (f.path.includes("/")) {
       const parentPath = f.path.substring(0, f.path.lastIndexOf("/"));
       const parent = findFolder(root, parentPath);
-      if (parent) parent.children.folders.push({ ...f, children: { folders:[], files:[] } });
+      if (parent) parent.folders.push({ ...f, children: { folders:[], files:[] } });
     }
   });
   sortedFiles.forEach(f => {
     if (f.path.includes("/")) {
       const parentPath = f.path.substring(0, f.path.lastIndexOf("/"));
       const parent = findFolder(root, parentPath);
-      if (parent) parent.children.files.push(f);
-      else root.files.push(f); // fallback to root
+      if (parent) parent.files.push(f);
+      else root.files.push(f);
     }
   });
-
   return root;
 }
 
@@ -253,7 +220,6 @@ function findFolder(node, path) {
 function renderNode(node, depth) {
   let html = "";
   const indent = depth * 14;
-
   node.folders.forEach(folder => {
     html += `
       <div class="ft-item folder" style="padding-left:${10+indent}px" onclick="toggleFolder(this, '${folder.id}')">
@@ -265,7 +231,6 @@ function renderNode(node, depth) {
         ${renderNode(folder.children, depth+1)}
       </div>`;
   });
-
   node.files.forEach(file => {
     const icon = fileIcon(file.name);
     const isActive = S.activeTab === file.id;
@@ -276,7 +241,6 @@ function renderNode(node, depth) {
         <button class="ft-del" onclick="event.stopPropagation();deleteFile('${file.id}')" title="Delete">✕</button>
       </div>`;
   });
-
   return html;
 }
 
@@ -295,9 +259,6 @@ function fileIcon(name) {
   return map[ext] || "📄";
 }
 
-/* ══════════════════════════════════════════
-   FILES: create / open / close / delete
-══════════════════════════════════════════ */
 async function createFile() {
   const name = v("nf-name").trim();
   const folder = v("nf-folder").trim();
@@ -320,7 +281,6 @@ async function createFile() {
     document.getElementById("nf-name").value = "";
     document.getElementById("nf-folder").value = "";
     openFile(file.id);
-    // broadcast to others
     wsSend({ type:"file_created", file: { ...file, language } });
   } catch(e){ errEl.textContent = e.message; }
 }
@@ -331,9 +291,7 @@ async function createFolder() {
   const errEl = document.getElementById("nfold-err");
   errEl.textContent = "";
   if (!name) { errEl.textContent = "Folder name required"; return; }
-
   const folderPath = parent ? `${parent}/${name}` : name;
-
   try {
     const r = await apiFetch(`/rooms/${S.room.id}/folders`, { method:"POST", body:{ name, path: folderPath } });
     if (!r.ok) throw new Error((await r.json()).error);
@@ -351,23 +309,18 @@ async function openFile(fileId) {
   const file = S.files.find(f => f.id === fileId);
   if (!file) return;
 
-  // Add to tabs if not already open
   if (!S.openTabs.includes(fileId)) S.openTabs.push(fileId);
   S.activeTab = fileId;
 
-  // Load content if not cached
   if (!S.editors[fileId]) {
     const r = await apiFetch(`/rooms/${S.room.id}/files/${fileId}`);
     const data = await r.json();
     file.content = data.content || "";
 
     if (S.activeEditor) {
-      // Create new model
       const uri = monaco.Uri.parse(`file:///${file.path}`);
       let model = monaco.editor.getModel(uri);
-      if (!model) {
-        model = monaco.editor.createModel(file.content, file.language || "plaintext", uri);
-      }
+      if (!model) model = monaco.editor.createModel(file.content, file.language || "plaintext", uri);
       S.editors[fileId] = model;
     }
   }
@@ -381,14 +334,9 @@ async function openFile(fileId) {
 
   renderTabs();
   renderFileTree();
-
-  // Tell others which file we opened
   wsSend({ type:"file_open", fileId });
-
-  // Load snapshots for this file
   loadSnapshots(fileId);
 
-  // Show terminal panel
   document.getElementById("terminal-panel").style.display = "flex";
   document.getElementById("monaco-root").style.display = "block";
   document.getElementById("editor-empty").style.display = "none";
@@ -399,7 +347,6 @@ function closeTab(fileId, e) {
   e?.stopPropagation();
   S.openTabs = S.openTabs.filter(id => id !== fileId);
   delete S.editors[fileId];
-
   if (S.activeTab === fileId) {
     S.activeTab = S.openTabs[S.openTabs.length - 1] || null;
     if (S.activeTab) openFile(S.activeTab);
@@ -422,16 +369,13 @@ async function deleteFile(fileId) {
 }
 
 async function deleteFolder(folderId) {
-  if (!confirm("Delete this folder? Files inside it will remain.")) return;
+  if (!confirm("Delete this folder?")) return;
   await apiFetch(`/rooms/${S.room.id}/folders/${folderId}`, { method:"DELETE" });
   S.folders = S.folders.filter(f => f.id !== folderId);
   renderFileTree();
   wsSend({ type:"folder_deleted", folderId });
 }
 
-/* ══════════════════════════════════════════
-   TABS
-══════════════════════════════════════════ */
 function renderTabs() {
   const el = document.getElementById("open-tabs");
   el.innerHTML = S.openTabs.map(id => {
@@ -445,18 +389,11 @@ function renderTabs() {
   }).join("");
 }
 
-/* ══════════════════════════════════════════
-   MONACO EDITOR
-══════════════════════════════════════════ */
 function initMonaco(cb) {
   require.config({ paths: { vs: "https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.44.0/min/vs" } });
   require(["vs/editor/editor.main"], () => {
     const editorEl = document.getElementById("monaco-root");
-
-    if (S.activeEditor) {
-      S.activeEditor.dispose();
-      S.activeEditor = null;
-    }
+    if (S.activeEditor) { S.activeEditor.dispose(); S.activeEditor = null; }
     editorEl.innerHTML = "";
 
     S.activeEditor = monaco.editor.create(editorEl, {
@@ -473,15 +410,15 @@ function initMonaco(cb) {
       wordWrap: "on",
     });
 
-    // Track cursor position in status bar
+    // Update status bar cursor position as you move around
     S.activeEditor.onDidChangeCursorPosition(e => {
       document.getElementById("sb-pos").textContent = `Ln ${e.position.lineNumber}, Col ${e.position.column}`;
       wsSend({ type:"cursor", fileId: S.activeTab, line: e.position.lineNumber, column: e.position.column });
     });
 
-    // Broadcast code changes
+    // Every time you type, send the full file content to the server via WebSocket
     S.activeEditor.onDidChangeModelContent(() => {
-      if (S._remote) return;
+      if (S._remote) return; // skip if this change came FROM someone else (prevents infinite loop)
       const content = S.activeEditor.getValue();
       wsSend({ type:"code_update", fileId: S.activeTab, content });
     });
@@ -499,18 +436,15 @@ function changeLanguage(lang) {
   }
 }
 
-/* ══════════════════════════════════════════
-   WEBSOCKET (collab sync)
-══════════════════════════════════════════ */
 function connectWS(roomId) {
   if (S.ws) S.ws.close();
   S.ws = new WebSocket(`${WS_BASE}/ws?token=${S.token}&roomId=${roomId}`);
 
   setSyncStatus("connecting");
-
   S.ws.onopen = () => setSyncStatus("live");
   S.ws.onclose = () => {
     setSyncStatus("off");
+    // Auto-reconnect after 3 seconds if still in the same room
     setTimeout(() => { if (S.room?.id === roomId) connectWS(roomId); }, 3000);
   };
 
@@ -521,40 +455,30 @@ function connectWS(roomId) {
         renderPresence(msg.users);
         break;
       case "code_update":
+        // Only apply if it's for the file we're currently viewing AND from someone else
         if (msg.fileId === S.activeTab && msg.userId !== S.user.id && S.activeEditor) {
-          S._remote = true;
+          S._remote = true; // tell the onChange listener to skip broadcasting this
           const pos = S.activeEditor.getPosition();
           S.activeEditor.setValue(msg.content);
-          S.activeEditor.setPosition(pos);
+          S.activeEditor.setPosition(pos); // restore cursor so it doesn't jump
           S._remote = false;
-          // update cached content
-          const file = S.files.find(f => f.id === msg.fileId);
-          if (file) file.content = msg.content;
         }
         break;
       case "cursor":
         if (msg.userId !== S.user.id) showRemoteCursor(msg);
         break;
       case "file_created":
-        if (!S.files.find(f => f.id === msg.file.id)) {
-          S.files.push(msg.file);
-          renderFileTree();
-        }
+        if (!S.files.find(f => f.id === msg.file.id)) { S.files.push(msg.file); renderFileTree(); }
         break;
       case "file_deleted":
         S.files = S.files.filter(f => f.id !== msg.fileId);
-        closeTab(msg.fileId);
-        renderFileTree();
+        closeTab(msg.fileId); renderFileTree();
         break;
       case "folder_created":
-        if (!S.folders.find(f => f.id === msg.folder.id)) {
-          S.folders.push(msg.folder);
-          renderFileTree();
-        }
+        if (!S.folders.find(f => f.id === msg.folder.id)) { S.folders.push(msg.folder); renderFileTree(); }
         break;
       case "folder_deleted":
-        S.folders = S.folders.filter(f => f.id !== msg.folderId);
-        renderFileTree();
+        S.folders = S.folders.filter(f => f.id !== msg.folderId); renderFileTree();
         break;
       case "chat":
         appendChat(msg);
@@ -576,23 +500,13 @@ function setSyncStatus(s) {
 function showRemoteCursor(msg) {
   if (!S.activeEditor || msg.fileId !== S.activeTab) return;
   const key = msg.userId;
-  if (S.decorations[key]) {
-    S.activeEditor.deltaDecorations(S.decorations[key], []);
-  }
+  if (S.decorations[key]) S.activeEditor.deltaDecorations(S.decorations[key], []);
   S.decorations[key] = S.activeEditor.deltaDecorations([], [{
     range: new monaco.Range(msg.line, msg.column, msg.line, msg.column + 1),
-    options: {
-      className: "remote-cursor",
-      hoverMessage: { value: msg.username },
-      beforeContentClassName: "remote-cursor-label",
-      stickiness: 1
-    }
+    options: { className: "remote-cursor", hoverMessage: { value: msg.username }, stickiness: 1 }
   }]);
 }
 
-/* ══════════════════════════════════════════
-   PRESENCE
-══════════════════════════════════════════ */
 function renderPresence(users) {
   const el = document.getElementById("presence-list");
   const count = Array.isArray(users) ? users.length : 0;
@@ -603,13 +517,10 @@ function renderPresence(users) {
       <div class="avatar" style="background:${u.color}">${(u.username||"?")[0].toUpperCase()}</div>
       <span>${esc(u.username)}</span>
       ${u.userId === S.user.id ? '<span style="font-size:10px;color:var(--muted)">(you)</span>' : ""}
-      ${u.fileId ? `<span style="font-size:10px;color:var(--muted)">${fileIcon(S.files.find(f=>f.id===u.fileId)?.name||"")} </span>` : ""}
     </div>`).join("");
 }
 
-/* ══════════════════════════════════════════
-   CHAT
-══════════════════════════════════════════ */
+
 async function loadChat(roomId) {
   const r = await apiFetch(`/rooms/${roomId}/chat`);
   const msgs = await r.json();
@@ -637,9 +548,7 @@ function sendChat() {
 
 function chatKey(e) { if (e.key === "Enter") sendChat(); }
 
-/* ══════════════════════════════════════════
-   SNAPSHOTS
-══════════════════════════════════════════ */
+
 async function loadSnapshots(fileId) {
   const el = document.getElementById("snap-list");
   const nameEl = document.getElementById("snap-file-name");
@@ -679,45 +588,57 @@ async function restoreSnap(snapId) {
   }
 }
 
-/* ══════════════════════════════════════════
-   TERMINAL
-══════════════════════════════════════════ */
+
 function connectTerminalWS(roomId) {
   if (S.termWs) S.termWs.close();
-  S.termWs = new WebSocket(`${WS_BASE}/terminal?token=${S.token}&roomId=${roomId}`);
+  const url = `${WS_BASE}/terminal?token=${S.token}&roomId=${roomId}`;
+  S.termWs = new WebSocket(url);
+  S.termWs.onopen = () => {
+    console.log("Terminal connected");
+  };
+  S.termWs.onclose = () => {
+    // Auto-reconnect terminal too
+    setTimeout(() => { if (S.room?.id === roomId) connectTerminalWS(roomId); }, 3000);
+  };
   S.termWs.onmessage = (e) => {
     const msg = JSON.parse(e.data);
     if (msg.type === "output") appendTerminal(msg.data);
   };
+  S.termWs.onerror = (e) => console.error("Terminal WS error", e);
 }
 
 function appendTerminal(text) {
   const el = document.getElementById("terminal-body");
-  // Simple ANSI color rendering
   el.innerHTML += ansiToHtml(text);
   el.scrollTop = el.scrollHeight;
 }
 
 function runCode() {
   if (!S.activeTab || !S.activeEditor) {
-    appendTerminal("\x1b[31mNo file open.\x1b[0m\r\n$ ");
+    appendTerminal("\r\n\x1b[31mNo file open. Open a file first.\x1b[0m\r\n$ ");
     return;
   }
   const file = S.files.find(f => f.id === S.activeTab);
   if (!file) return;
-  const code = S.activeEditor.getValue();
-  if (S.termWs?.readyState === WebSocket.OPEN) {
-    S.termWs.send(JSON.stringify({ type:"run", language: file.language, code, filename: file.name }));
-  } else {
-    appendTerminal("\x1b[31mTerminal not connected.\x1b[0m\r\n");
+
+  if (!S.termWs || S.termWs.readyState !== WebSocket.OPEN) {
+    appendTerminal("\r\n\x1b[31mTerminal connecting... try again in a moment.\x1b[0m\r\n$ ");
+    connectTerminalWS(S.room.id);
+    return;
   }
+
+  S.termWs.send(JSON.stringify({
+    type: "run",
+    language: file.language,
+    code: S.activeEditor.getValue(),
+    filename: file.name
+  }));
 }
 
 function clearTerminal() {
-  document.getElementById("terminal-body").innerHTML = "";
+  document.getElementById("terminal-body").innerHTML = "$ ";
 }
 
-// Very basic ANSI → HTML
 function ansiToHtml(text) {
   return text
     .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
@@ -730,9 +651,6 @@ function ansiToHtml(text) {
     .replace(/\r\n|\n/g,"<br/>");
 }
 
-/* ══════════════════════════════════════════
-   GIT
-══════════════════════════════════════════ */
 function openGitModal() {
   openModal("modal-git");
   loadGitLog();
@@ -749,38 +667,34 @@ async function loadGitLog() {
         <div class="gc-hash">${c.hash.slice(0,7)}</div>
         <div class="gc-msg">${esc(c.message)}</div>
         <div class="gc-meta">${esc(c.author_name)} · ${fmtDate(c.date)}</div>
-      </div>`).join("") : '<div style="color:var(--muted);font-size:12px">No commits yet — clone a repo first.</div>';
+      </div>`).join("") : '<div style="color:var(--muted);font-size:12px">No commits yet.</div>';
   } catch { el.innerHTML = '<div style="color:var(--muted);font-size:12px">Not a git repo yet.</div>'; }
 }
 
 async function gitClone() {
   const url = v("git-clone-url").trim();
   if (!url) return;
-  appendTerminal(`\x1b[33m▶ Cloning ${url}...\x1b[0m\r\n`);
+  appendTerminal(`\r\n\x1b[33m▶ Cloning ${url}...\x1b[0m\r\n`);
   try {
     const r = await apiFetch(`/git/${S.room.id}/clone`, { method:"POST", body:{ repoUrl: url } });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error);
     appendTerminal(`\x1b[32m✓ ${d.message}\x1b[0m\r\n$ `);
-    // Reload room to get synced files
     const rr = await apiFetch(`/rooms/${S.room.id}`);
     const room = await rr.json();
-    S.files = room.files || [];
-    S.folders = room.folders || [];
+    S.files = room.files || []; S.folders = room.folders || [];
     renderFileTree();
     closeModal("modal-git");
-  } catch(e) {
-    appendTerminal(`\x1b[31mClone failed: ${e.message}\x1b[0m\r\n$ `);
-  }
+  } catch(e) { appendTerminal(`\x1b[31mClone failed: ${e.message}\x1b[0m\r\n$ `); }
 }
 
 async function gitPull() {
-  appendTerminal(`\x1b[33m▶ Pulling latest...\x1b[0m\r\n`);
+  appendTerminal(`\r\n\x1b[33m▶ Pulling latest...\x1b[0m\r\n`);
   try {
     const r = await apiFetch(`/git/${S.room.id}/pull`, { method:"POST", body:{} });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error);
-    appendTerminal(`\x1b[32m✓ Pulled successfully\x1b[0m\r\n$ `);
+    appendTerminal(`\x1b[32m✓ Pulled\x1b[0m\r\n$ `);
     const rr = await apiFetch(`/rooms/${S.room.id}`);
     const room = await rr.json();
     S.files = room.files || []; S.folders = room.folders || [];
@@ -791,31 +705,41 @@ async function gitPull() {
 async function gitPush() {
   const message = v("git-commit-msg").trim() || "Update from CodeHive";
   const token = v("git-token").trim();
-  appendTerminal(`\x1b[33m▶ Committing and pushing...\x1b[0m\r\n`);
+  appendTerminal(`\r\n\x1b[33m▶ Pushing: "${message}"...\x1b[0m\r\n`);
   try {
     const r = await apiFetch(`/git/${S.room.id}/push`, { method:"POST", body:{ message, token } });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error);
-    appendTerminal(`\x1b[32m✓ Pushed: "${message}"\x1b[0m\r\n$ `);
+    appendTerminal(`\x1b[32m✓ Pushed successfully\x1b[0m\r\n$ `);
     closeModal("modal-git");
     loadGitLog();
   } catch(e) { appendTerminal(`\x1b[31mPush failed: ${e.message}\x1b[0m\r\n$ `); }
 }
 
-/* ══════════════════════════════════════════
-   MODAL HELPERS
-══════════════════════════════════════════ */
 function openModal(id) { document.getElementById(id).classList.remove("hidden"); }
 function closeModal(id) { document.getElementById(id).classList.add("hidden"); }
 
-/* ══════════════════════════════════════════
-   UTILS
-══════════════════════════════════════════ */
 function v(id) { return document.getElementById(id)?.value || ""; }
-function esc(s) { return String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
+
+function esc(s) {
+  return String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+}
+
 function fmtDate(s) { if (!s) return ""; try { return new Date(s).toLocaleDateString(); } catch { return s; } }
+
 async function apiFetch(path, opts={}) {
   const { method="GET", body } = opts;
-  return fetch(`${API}${path}`, { method, headers: { "Content-Type":"application/json", "Authorization":`Bearer ${S.token}` }, body: body ? JSON.stringify(body) : undefined });
+  return fetch(`${API}${path}`, {
+    method,
+    headers: { "Content-Type":"application/json", "Authorization":`Bearer ${S.token}` },
+    body: body ? JSON.stringify(body) : undefined
+  });
 }
-function post(path, body) { return fetch(`${API}${path}`, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body) }); }
+
+function post(path, body) {
+  return fetch(`${API}${path}`, {
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body: JSON.stringify(body)
+  });
+}
